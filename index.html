@@ -1,0 +1,276 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Retro Star Dodger</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: grid;
+      place-items: center;
+      background: radial-gradient(circle, #172554, #020617 70%);
+      font-family: "Courier New", monospace;
+      color: #f8fafc;
+      overflow: hidden;
+    }
+
+    .cabinet {
+      width: min(92vw, 760px);
+      padding: 22px;
+      border: 6px solid #facc15;
+      border-radius: 18px;
+      background: #111827;
+      box-shadow: 0 0 35px #facc15, inset 0 0 30px #000;
+      text-align: center;
+    }
+
+    h1 {
+      margin: 0 0 8px;
+      color: #fb7185;
+      text-shadow: 3px 3px #7c3aed, 0 0 14px #fb7185;
+      letter-spacing: 3px;
+    }
+
+    .hud {
+      display: flex;
+      justify-content: space-between;
+      gap: 10px;
+      margin: 12px 0;
+      font-size: 18px;
+      color: #67e8f9;
+    }
+
+    canvas {
+      width: 100%;
+      max-width: 700px;
+      aspect-ratio: 7 / 4;
+      background: #020617;
+      border: 4px solid #38bdf8;
+      box-shadow: inset 0 0 24px #0ea5e9, 0 0 20px #0ea5e9;
+      image-rendering: pixelated;
+    }
+
+    .controls {
+      margin-top: 14px;
+      font-size: 15px;
+      color: #d1d5db;
+      line-height: 1.5;
+    }
+
+    button {
+      margin-top: 14px;
+      padding: 12px 22px;
+      border: 0;
+      border-radius: 999px;
+      background: #22c55e;
+      color: #052e16;
+      font-family: inherit;
+      font-weight: bold;
+      cursor: pointer;
+      box-shadow: 0 5px 0 #15803d;
+    }
+
+    button:active {
+      transform: translateY(4px);
+      box-shadow: 0 1px 0 #15803d;
+    }
+  </style>
+</head>
+<body>
+  <div class="cabinet">
+    <h1>STAR DODGER</h1>
+    <div class="hud">
+      <span>Score: <strong id="score">0</strong></span>
+      <span>Lives: <strong id="lives">3</strong></span>
+      <span>Best: <strong id="best">0</strong></span>
+    </div>
+
+    <canvas id="game" width="700" height="400"></canvas>
+
+    <div class="controls">
+      Move with ← → or A/D. Collect green gems. Dodge pink meteors.<br />
+      Press Space or the button to restart.
+    </div>
+    <button id="restart">START / RESTART</button>
+  </div>
+
+  <script>
+    const canvas = document.getElementById("game");
+    const ctx = canvas.getContext("2d");
+    const scoreEl = document.getElementById("score");
+    const livesEl = document.getElementById("lives");
+    const bestEl = document.getElementById("best");
+    const restartBtn = document.getElementById("restart");
+
+    const keys = {};
+    let player, meteors, gems, stars, score, lives, best, speed, gameOver;
+
+    function resetGame() {
+      player = { x: 330, y: 335, w: 40, h: 28, vx: 0 };
+      meteors = [];
+      gems = [];
+      stars = Array.from({ length: 90 }, () => ({
+        x: Math.random() * canvas.width,
+        y: Math.random() * canvas.height,
+        s: Math.random() * 2 + 1,
+        v: Math.random() * 1.5 + 0.3
+      }));
+      score = 0;
+      lives = 3;
+      speed = 2.4;
+      gameOver = false;
+      updateHud();
+    }
+
+    function updateHud() {
+      best = Math.max(best || 0, score);
+      scoreEl.textContent = score;
+      livesEl.textContent = lives;
+      bestEl.textContent = best;
+    }
+
+    function rectsTouch(a, b) {
+      return a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
+    }
+
+    function drawPixelText(text, x, y, size = 34, color = "#facc15") {
+      ctx.fillStyle = color;
+      ctx.font = `bold ${size}px Courier New`;
+      ctx.textAlign = "center";
+      ctx.fillText(text, x, y);
+    }
+
+    function drawPlayer() {
+      ctx.fillStyle = "#38bdf8";
+      ctx.fillRect(player.x + 8, player.y + 8, 24, 16);
+      ctx.fillStyle = "#f8fafc";
+      ctx.fillRect(player.x + 16, player.y, 8, 8);
+      ctx.fillStyle = "#facc15";
+      ctx.fillRect(player.x, player.y + 18, 10, 8);
+      ctx.fillRect(player.x + 30, player.y + 18, 10, 8);
+      ctx.fillStyle = "#fb7185";
+      ctx.fillRect(player.x + 14, player.y + 26, 12, 8);
+    }
+
+    function spawnMeteor() {
+      meteors.push({
+        x: Math.random() * (canvas.width - 34),
+        y: -40,
+        w: 28 + Math.random() * 18,
+        h: 28 + Math.random() * 18,
+        v: speed + Math.random() * 2.2
+      });
+    }
+
+    function spawnGem() {
+      gems.push({
+        x: Math.random() * (canvas.width - 22),
+        y: -30,
+        w: 20,
+        h: 20,
+        v: speed + 1
+      });
+    }
+
+    function update() {
+      if (gameOver) return;
+
+      if (keys.ArrowLeft || keys.a) player.vx = -6;
+      else if (keys.ArrowRight || keys.d) player.vx = 6;
+      else player.vx = 0;
+
+      player.x += player.vx;
+      player.x = Math.max(0, Math.min(canvas.width - player.w, player.x));
+
+      stars.forEach(star => {
+        star.y += star.v;
+        if (star.y > canvas.height) {
+          star.y = 0;
+          star.x = Math.random() * canvas.width;
+        }
+      });
+
+      if (Math.random() < 0.035) spawnMeteor();
+      if (Math.random() < 0.015) spawnGem();
+
+      meteors.forEach(m => m.y += m.v);
+      gems.forEach(g => g.y += g.v);
+
+      meteors = meteors.filter(m => {
+        if (rectsTouch(player, m)) {
+          lives--;
+          updateHud();
+          return false;
+        }
+        return m.y < canvas.height + 50;
+      });
+
+      gems = gems.filter(g => {
+        if (rectsTouch(player, g)) {
+          score += 10;
+          speed += 0.08;
+          updateHud();
+          return false;
+        }
+        return g.y < canvas.height + 40;
+      });
+
+      score++;
+      if (score % 400 === 0) speed += 0.25;
+      if (lives <= 0) gameOver = true;
+      updateHud();
+    }
+
+    function draw() {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      stars.forEach(star => {
+        ctx.fillStyle = "#e0f2fe";
+        ctx.fillRect(star.x, star.y, star.s, star.s);
+      });
+
+      gems.forEach(g => {
+        ctx.fillStyle = "#22c55e";
+        ctx.fillRect(g.x + 6, g.y, 8, 20);
+        ctx.fillRect(g.x, g.y + 6, 20, 8);
+      });
+
+      meteors.forEach(m => {
+        ctx.fillStyle = "#fb7185";
+        ctx.fillRect(m.x, m.y, m.w, m.h);
+        ctx.fillStyle = "#7c2d12";
+        ctx.fillRect(m.x + 8, m.y + 8, m.w / 3, m.h / 3);
+      });
+
+      drawPlayer();
+
+      if (gameOver) {
+        ctx.fillStyle = "rgba(2, 6, 23, 0.78)";
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        drawPixelText("GAME OVER", canvas.width / 2, 175, 48, "#fb7185");
+        drawPixelText("Press Space", canvas.width / 2, 230, 28, "#67e8f9");
+      }
+    }
+
+    function loop() {
+      update();
+      draw();
+      requestAnimationFrame(loop);
+    }
+
+    window.addEventListener("keydown", e => {
+      keys[e.key] = true;
+      if (e.code === "Space") resetGame();
+    });
+
+    window.addEventListener("keyup", e => keys[e.key] = false);
+    restartBtn.addEventListener("click", resetGame);
+
+    resetGame();
+    loop();
+  </script>
+</body>
+</html>
